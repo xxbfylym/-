@@ -1,0 +1,1359 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>阅影簿 · 读书笔记与观影清单</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;500;600&family=Zen+Kaku+Gothic+New:wght@400;500&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['"Noto Serif SC"', 'serif'],
+            sans: ['"Zen Kaku Gothic New"', 'sans-serif'],
+          },
+          colors: {
+            paper: { DEFAULT: '#f7f4ee', deep: '#ede8dc' },
+            ink: { DEFAULT: '#2a2826', muted: '#6b6560', faint: '#9c9590' },
+            accent: { DEFAULT: '#7d6b5c', soft: '#a6907c' },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body { font-feature-settings: 'kern' 1, 'liga' 1; }
+    .star-btn { transition: color 0.15s ease, transform 0.1s ease; }
+    .star-btn:hover { transform: scale(1.08); }
+    #detail-modal[open] { animation: dmIn 0.2s ease; }
+    @keyframes dmIn { from { opacity: 0; } to { opacity: 1; } }
+    @media (prefers-reduced-motion: reduce) {
+      .star-btn { transition: none; }
+      .star-btn:hover { transform: none; }
+      #detail-modal[open] { animation: none; }
+    }
+
+    /* 书单 / 片单：统一窄卡宽度（书立 + 胶卷同宽） */
+    :root {
+      --shelf-card-width: 8.75rem;
+    }
+    @media (min-width: 640px) {
+      :root {
+        --shelf-card-width: 9rem;
+      }
+    }
+    .shelf-card {
+      width: var(--shelf-card-width);
+      max-width: 100%;
+    }
+
+    /* 书单：纸感扁平方卡，类型色仅作左侧点缀（不经大色块染整条书脊） */
+    .book-list-item {
+      --book-accent: #a6907c;
+    }
+    .book-card-visual {
+      border-radius: 10px;
+      min-height: 168px;
+      background: linear-gradient(165deg, #fdfcfa 0%, #f7f4ee 42%, #efe9df 100%);
+      border: 1px solid rgba(42, 40, 38, 0.07);
+      border-left: 4px solid var(--book-accent);
+      box-shadow:
+        0 1px 2px rgba(42, 40, 38, 0.04),
+        0 6px 18px rgba(42, 40, 38, 0.07);
+      position: relative;
+      transition: box-shadow 0.2s ease, transform 0.2s ease;
+    }
+    .book-list-item:hover .book-card-visual {
+      box-shadow:
+        0 2px 6px rgba(42, 40, 38, 0.06),
+        0 10px 26px rgba(42, 40, 38, 0.1);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .book-card-visual { transition: none; }
+      .book-list-item:hover .book-card-visual { transform: none; }
+      .book-list-item { transform: none !important; }
+    }
+
+    /* 片单：胶卷齿孔 */
+    .film-perforation {
+      height: 12px;
+      background-color: #2a2826;
+      background-image: radial-gradient(circle at center, #f7f4ee 2.75px, transparent 2.85px);
+      background-size: 16px 12px;
+      background-position: 5px 50%;
+      background-repeat: repeat-x;
+      opacity: 0.92;
+    }
+    .film-strip-body {
+      background: linear-gradient(180deg, #d8d2c6 0%, #ede8dc 40%, #e8e2d8 100%);
+      box-shadow: inset 0 0 0 1px rgba(42, 40, 38, 0.08);
+    }
+
+    .category-shelf-row .film-perforation {
+      background-color: var(--film-perf, #2a2826);
+      background-image: radial-gradient(circle at center, #f7f4ee 2.75px, transparent 2.85px);
+    }
+  </style>
+  <!--
+    可选云端（Supabase）：在脚本中填写 SUPABASE_URL 与 SUPABASE_ANON_KEY，
+    并在数据库创建表 yueyingbu_payload (id uuid default gen_random_uuid() primary key, body jsonb, updated_at timestamptz)，
+    为 anon 角色配置 insert/select/update 策略（仅供个人演示，勿用于敏感数据）。
+  -->
+</head>
+<body class="min-h-screen bg-paper text-ink font-sans antialiased selection:bg-accent/20 selection:text-ink">
+  <div class="mx-auto max-w-3xl px-3 py-6 sm:px-5 sm:py-10 lg:max-w-5xl">
+    <header class="mb-8 text-center sm:mb-10">
+      <h1 class="font-serif text-2xl font-medium tracking-tight text-ink sm:text-4xl">阅影簿</h1>
+      <p class="mx-auto mt-2 max-w-md text-sm leading-relaxed text-ink-muted">记录读过的字与看过的光</p>
+      <div id="cloud-bar" class="mx-auto mt-4 flex max-w-lg flex-wrap items-center justify-center gap-2 text-xs">
+        <button type="button" id="btn-cloud-upload" class="rounded-full border border-ink/15 bg-white/80 px-3 py-1.5 text-ink-muted hover:bg-paper">上传到云端</button>
+        <button type="button" id="btn-copy-share" class="rounded-full border border-ink/15 bg-white/80 px-3 py-1.5 text-ink-muted hover:bg-paper">复制分享链接</button>
+        <span id="cloud-status" class="text-ink-faint"></span>
+      </div>
+    </header>
+
+    <div class="mb-5 flex flex-wrap justify-center gap-1 rounded-full border border-ink/10 bg-white/50 p-1 shadow-sm">
+      <button type="button" data-tab="books" class="tab-btn flex-1 rounded-full px-4 py-2.5 text-sm font-medium sm:flex-none sm:px-8" aria-selected="true">读书</button>
+      <button type="button" data-tab="movies" class="tab-btn flex-1 rounded-full px-4 py-2.5 text-sm font-medium sm:flex-none sm:px-8" aria-selected="false">观影</button>
+    </div>
+
+    <section id="section-media-form" class="mb-8 rounded-2xl border border-ink/10 bg-white/70 p-4 shadow-sm sm:p-7">
+      <h2 class="mb-4 font-serif text-lg text-ink" id="form-heading">添加书目</h2>
+      <form id="item-form" class="hidden" aria-hidden="true"></form>
+      <div class="space-y-4">
+        <input type="hidden" id="edit-id" value="" form="item-form" />
+        <div>
+          <label for="title" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-faint"><span id="label-title">书名</span></label>
+          <input id="title" form="item-form" name="title" required maxlength="200" autocomplete="off"
+            class="w-full rounded-xl border border-ink/15 bg-paper/80 px-4 py-3 text-ink placeholder:text-ink-faint/70 focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/15" placeholder="必填" />
+        </div>
+        <div>
+          <label for="subtitle" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-faint"><span id="label-subtitle">作者</span></label>
+          <input id="subtitle" form="item-form" name="subtitle" maxlength="200" autocomplete="off"
+            class="w-full rounded-xl border border-ink/15 bg-paper/80 px-4 py-3 text-ink placeholder:text-ink-faint/70 focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/15" placeholder="可选" />
+        </div>
+        <div id="field-row-director" class="hidden">
+          <label for="extra-director" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-faint">导演</label>
+          <input id="extra-director" form="item-form" name="director" maxlength="200" autocomplete="off"
+            class="w-full rounded-xl border border-ink/15 bg-paper/80 px-4 py-3 text-ink placeholder:text-ink-faint/70 focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/15" placeholder="可选" />
+        </div>
+        <div>
+          <label for="extra-year" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-faint"><span id="label-year">出版年份</span></label>
+          <input id="extra-year" form="item-form" name="year" maxlength="32" autocomplete="off" inputmode="numeric"
+            class="w-full rounded-xl border border-ink/15 bg-paper/80 px-4 py-3 text-ink placeholder:text-ink-faint/70 focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/15" placeholder="可选，如 2020" />
+        </div>
+        <div>
+          <label for="category" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-faint">类型</label>
+          <input id="category" form="item-form" name="category" maxlength="40" autocomplete="off"
+            class="w-full rounded-xl border border-ink/15 bg-paper/80 px-4 py-3 text-ink placeholder:text-ink-faint/70 focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/15" placeholder="可选，相同类型同一排且同色，如：小说、纪录片" />
+        </div>
+        <div class="space-y-1.5">
+          <span class="block text-xs font-medium uppercase tracking-wider text-ink-faint">类型颜色</span>
+          <div class="flex flex-wrap items-center gap-3">
+            <label class="flex cursor-pointer items-center gap-2 text-xs text-ink-muted">
+              <input type="checkbox" id="category-color-on" form="item-form" class="rounded border-ink/25 text-ink focus:ring-accent/25" />
+              <span>自选颜色</span>
+            </label>
+          </div>
+          <div id="category-swatch-panel" class="hidden rounded-xl border border-ink/10 bg-paper/60 p-2.5 shadow-sm">
+            <div id="category-swatch-grid" class="grid grid-cols-6 gap-2 sm:grid-cols-7" role="listbox" aria-label="类型色卡"></div>
+          </div>
+          <input type="hidden" id="category-color-hex" value="" form="item-form" />
+          <p class="text-[11px] leading-snug text-ink-faint">开启后从下方色卡点选一种；关闭则与同类型名共用自动配色。</p>
+        </div>
+        <div>
+          <span class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-faint">评分</span>
+          <div id="rating-picker" class="flex flex-wrap items-center gap-1" role="group" aria-label="评分一至五星"></div>
+          <input type="hidden" id="rating" form="item-form" name="rating" value="0" />
+        </div>
+
+        <div id="embed-books-quotes" class="space-y-3 border-t border-ink/10 pt-4">
+          <h3 class="font-serif text-base font-medium text-ink">好词好句</h3>
+          <textarea id="quote-body" rows="3" maxlength="4000" class="w-full resize-y rounded-xl border border-ink/15 bg-paper/80 px-4 py-3 font-serif text-sm leading-relaxed text-ink placeholder:text-ink-faint/70 focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/15" placeholder="可选"></textarea>
+          <input type="file" id="quote-image-file" accept="image/*" class="sr-only" />
+          <div id="quote-dropzone" tabindex="0" role="button" class="cursor-pointer rounded-xl border-2 border-dashed border-ink/20 bg-paper/50 px-3 py-5 text-center text-xs text-ink-muted">点击或粘贴图片</div>
+          <div id="quote-image-preview-wrap" class="hidden"><img id="quote-image-preview" alt="" class="max-h-48 w-full rounded-lg object-contain" /><button type="button" id="quote-remove-image" class="mt-1 text-xs text-ink-faint underline">移除</button></div>
+        </div>
+
+        <div id="embed-movies-stills" class="hidden space-y-3 border-t border-ink/10 pt-4">
+          <h3 class="font-serif text-base font-medium text-ink">观影留影</h3>
+          <input type="file" id="still-image-file" accept="image/*" class="sr-only" />
+          <div id="still-dropzone" tabindex="0" role="button" class="cursor-pointer rounded-xl border-2 border-dashed border-ink/20 bg-paper/50 px-3 py-5 text-center text-xs text-ink-muted">点击或粘贴截图</div>
+          <div id="still-image-preview-wrap" class="hidden"><img id="still-image-preview" alt="" class="max-h-48 w-full rounded-lg object-contain" /><button type="button" id="still-remove-image" class="mt-1 text-xs text-ink-faint underline">移除</button></div>
+        </div>
+
+        <div>
+          <label for="note" class="mb-1.5 block text-xs font-medium uppercase tracking-wider text-ink-faint">短评</label>
+          <textarea id="note" form="item-form" name="note" rows="2" maxlength="800" class="w-full resize-y rounded-xl border border-ink/15 bg-paper/80 px-4 py-3 text-sm text-ink placeholder:text-ink-faint/70 focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/15" placeholder="可选"></textarea>
+        </div>
+        <div class="flex flex-col gap-2 pt-1 sm:flex-row sm:justify-end">
+          <button type="button" id="btn-cancel-edit" form="item-form" class="hidden rounded-xl border border-ink/15 px-5 py-2.5 text-sm text-ink-muted hover:bg-paper sm:mr-auto">取消编辑</button>
+          <button type="submit" id="btn-submit" form="item-form" class="rounded-xl bg-ink px-6 py-2.5 text-sm font-medium text-paper hover:bg-ink/90">保存</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="cluster-books">
+      <section class="panel mb-8" aria-labelledby="books-heading">
+        <div class="mb-3 flex items-end justify-between gap-2">
+          <h2 id="books-heading" class="font-serif text-lg text-ink sm:text-xl">书单</h2>
+          <span id="count-books" class="text-xs text-ink-faint">共 0 本</span>
+        </div>
+        <div id="list-books" class="category-shelf space-y-5"></div>
+        <p id="empty-books" class="hidden rounded-2xl border border-dashed border-ink/15 bg-white/40 py-10 text-center text-sm text-ink-muted">暂无书目</p>
+      </section>
+    </div>
+
+    <div id="cluster-movies" class="hidden">
+      <section class="panel mb-8" aria-labelledby="movies-heading">
+        <div class="mb-3 flex items-end justify-between gap-2">
+          <h2 id="movies-heading" class="font-serif text-lg text-ink sm:text-xl">片单</h2>
+          <span id="count-movies" class="text-xs text-ink-faint">共 0 部</span>
+        </div>
+        <div id="list-movies" class="category-shelf space-y-5"></div>
+        <p id="empty-movies" class="hidden rounded-2xl border border-dashed border-ink/15 bg-white/40 py-10 text-center text-sm text-ink-muted">暂无片目</p>
+      </section>
+    </div>
+
+    <footer class="mt-12 border-t border-ink/10 pt-6 text-center text-xs text-ink-faint">
+      <p>阅影簿 · 非商用</p>
+    </footer>
+  </div>
+
+  <dialog id="detail-modal" class="w-[calc(100%-1.5rem)] max-w-lg rounded-2xl border border-ink/10 bg-paper p-0 shadow-xl backdrop:bg-ink/40">
+    <div class="max-h-[85vh] overflow-y-auto p-5 sm:p-6">
+      <div class="mb-4 flex items-start justify-between gap-2">
+        <h3 id="detail-title" class="font-serif text-xl font-medium text-ink pr-6"></h3>
+        <button type="button" id="detail-close" class="shrink-0 rounded-lg p-1 text-ink-faint hover:bg-ink/5 hover:text-ink" aria-label="关闭">✕</button>
+      </div>
+      <div id="detail-meta" class="mb-3 text-sm text-ink-muted"></div>
+      <div class="mb-4">
+        <span class="text-xs text-ink-faint">评分</span>
+        <div id="detail-rating-picker" class="mt-1 flex flex-wrap items-center gap-1"></div>
+      </div>
+      <div class="mb-4">
+        <label for="detail-note" class="text-xs text-ink-faint">短评</label>
+        <textarea id="detail-note" rows="4" maxlength="800" class="mt-1 w-full rounded-xl border border-ink/15 bg-white px-3 py-2 text-sm text-ink focus:border-accent/40 focus:outline-none focus:ring-2 focus:ring-accent/15"></textarea>
+      </div>
+      <div id="detail-extra" class="mb-4 space-y-3 text-sm"></div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" id="detail-save" class="rounded-xl bg-ink px-4 py-2 text-sm font-medium text-paper hover:bg-ink/90">保存修改</button>
+        <button type="button" id="detail-delete" class="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800 hover:bg-red-100">删除</button>
+        <button type="button" id="detail-edit-form" class="rounded-xl border border-ink/15 px-4 py-2 text-sm text-ink-muted hover:bg-paper">在表单中编辑</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'yueyingbu-v1';
+      const IMAGE_MAX_SIDE = 1400;
+      const JPEG_QUALITY = 0.82;
+
+      /** 可选：Supabase 项目 URL 与 anon key，留空则仅本地存储 */
+      const SUPABASE_URL = '';
+      const SUPABASE_ANON_KEY = '';
+      const SUPABASE_TABLE = 'yueyingbu_payload';
+
+      function uid() {
+        return 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 9);
+      }
+
+      const UNCATEGORIZED_LABEL = '未分类';
+      const CATEGORY_PALETTE = [
+        { main: '#9d7869', perf: '#6b5348', rowBg: 'rgba(157, 120, 105, 0.1)', label: '#6a4e44' },
+        { main: '#758a85', perf: '#4f5e5a', rowBg: 'rgba(117, 138, 133, 0.1)', label: '#465450' },
+        { main: '#887aa0', perf: '#5e5570', rowBg: 'rgba(136, 122, 160, 0.1)', label: '#534a63' },
+        { main: '#6f8a63', perf: '#4d5f46', rowBg: 'rgba(111, 138, 99, 0.1)', label: '#43503d' },
+        { main: '#a08868', perf: '#6e5d48', rowBg: 'rgba(160, 136, 104, 0.1)', label: '#5b4238' },
+        { main: '#6c8294', perf: '#4c5c69', rowBg: 'rgba(108, 130, 148, 0.1)', label: '#3d4a54' },
+        { main: '#927584', perf: '#65525d', rowBg: 'rgba(146, 117, 132, 0.1)', label: '#52434d' },
+        { main: '#698699', perf: '#495d6b', rowBg: 'rgba(105, 134, 153, 0.1)', label: '#3e4f5a' },
+        { main: '#978d7b', perf: '#676054', rowBg: 'rgba(151, 141, 123, 0.1)', label: '#565049' },
+        { main: '#7c8699', perf: '#575f6e', rowBg: 'rgba(124, 134, 153, 0.1)', label: '#464c58' },
+      ];
+      const UNCATEGORIZED_PALETTE = {
+        main: '#9c9590',
+        perf: '#6b6560',
+        rowBg: 'rgba(107, 101, 96, 0.08)',
+        label: '#6b6560',
+      };
+
+      /** 自选颜色：固定色卡（与页面暖灰纸色协调的低饱和色） */
+      const CATEGORY_SWATCHES = [
+        '#9d7869',
+        '#758a85',
+        '#887aa0',
+        '#6f8a63',
+        '#a08868',
+        '#6c8294',
+        '#927584',
+        '#698699',
+        '#978d7b',
+        '#7c8699',
+        '#7d6b5c',
+        '#8f7d56',
+        '#5f7d8f',
+        '#7a8f72',
+      ];
+
+      function hashCategory(str) {
+        let h = 5381;
+        for (let i = 0; i < str.length; i++) h = (h * 33) ^ str.charCodeAt(i);
+        return Math.abs(h) >>> 0;
+      }
+
+      function paletteForCategoryLabel(label) {
+        if (label === UNCATEGORIZED_LABEL) return UNCATEGORIZED_PALETTE;
+        const idx = hashCategory(label) % CATEGORY_PALETTE.length;
+        return CATEGORY_PALETTE[idx];
+      }
+
+      function normalizeCategoryColor(v) {
+        if (typeof v !== 'string') return '';
+        const s = v.trim();
+        if (/^#[0-9A-Fa-f]{6}$/.test(s)) return s.toLowerCase();
+        return '';
+      }
+
+      function hexToRgb(hex) {
+        const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex || '');
+        if (!m) return null;
+        return { r: parseInt(m[1], 16), g: parseInt(m[2], 16), b: parseInt(m[3], 16) };
+      }
+
+      function rgbToHex(r, g, b) {
+        return (
+          '#' +
+          [r, g, b]
+            .map(function (x) {
+              const n = Math.max(0, Math.min(255, x));
+              return n.toString(16).padStart(2, '0');
+            })
+            .join('')
+        );
+      }
+
+      function darkenHex(hex, factor) {
+        const rgb = hexToRgb(hex);
+        if (!rgb) return hex;
+        return rgbToHex(
+          Math.round(rgb.r * factor),
+          Math.round(rgb.g * factor),
+          Math.round(rgb.b * factor)
+        );
+      }
+
+      function hexToRgba(hex, a) {
+        const rgb = hexToRgb(hex);
+        if (!rgb) return 'rgba(107, 101, 96, ' + a + ')';
+        return 'rgba(' + rgb.r + ',' + rgb.g + ',' + rgb.b + ',' + a + ')';
+      }
+
+      function paletteFromCustomHex(hex) {
+        const main = hex.charAt(0) === '#' ? hex.toLowerCase() : '#' + hex.toLowerCase();
+        return {
+          main: main,
+          perf: darkenHex(main, 0.7),
+          rowBg: hexToRgba(main, 0.11),
+          label: darkenHex(main, 0.48),
+        };
+      }
+
+      function paletteForShelfGroup(groupItems, label, kind) {
+        for (let i = 0; i < groupItems.length; i++) {
+          const c =
+            kind === 'book'
+              ? normalizeBook(groupItems[i]).categoryColor
+              : normalizeMovie(groupItems[i]).categoryColor;
+          if (c) return paletteFromCustomHex(c);
+        }
+        return paletteForCategoryLabel(label);
+      }
+
+      function getCategoryLabelFromItem(item, kind) {
+        const c =
+          kind === 'book' ? normalizeBook(item).category : normalizeMovie(item).category;
+        const t = (c || '').trim();
+        return t ? t : UNCATEGORIZED_LABEL;
+      }
+
+      function groupItemsByCategory(items, kind) {
+        const map = new Map();
+        for (let i = 0; i < items.length; i++) {
+          const item = items[i];
+          const lab = getCategoryLabelFromItem(item, kind);
+          if (!map.has(lab)) map.set(lab, []);
+          map.get(lab).push(item);
+        }
+        const keys = Array.from(map.keys());
+        keys.sort((a, b) => {
+          if (a === UNCATEGORIZED_LABEL) return 1;
+          if (b === UNCATEGORIZED_LABEL) return -1;
+          return a.localeCompare(b, 'zh-Hans-CN');
+        });
+        return keys.map((k) => ({ label: k, items: map.get(k) }));
+      }
+
+      /** @typedef {{ id: string, title: string, subtitle: string, rating: number, note: string, createdAt: string, quoteText: string, quoteImage: string, year: string, category: string, categoryColor: string }} BookItem */
+      /** @typedef {{ id: string, title: string, subtitle: string, rating: number, note: string, createdAt: string, stillImage: string, year: string, director: string, category: string, categoryColor: string }} MovieItem */
+
+      function normalizeBook(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        return {
+          id: typeof raw.id === 'string' ? raw.id : uid(),
+          title: typeof raw.title === 'string' ? raw.title : '',
+          subtitle: typeof raw.subtitle === 'string' ? raw.subtitle : '',
+          note: typeof raw.note === 'string' ? raw.note : '',
+          rating: Math.max(0, Math.min(5, Number(raw.rating) || 0)),
+          createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
+          quoteText: typeof raw.quoteText === 'string' ? raw.quoteText : '',
+          quoteImage: typeof raw.quoteImage === 'string' ? raw.quoteImage : '',
+          year: typeof raw.year === 'string' ? raw.year : '',
+          category:
+            typeof raw.category === 'string' ? raw.category.trim().slice(0, 40) : '',
+          categoryColor: normalizeCategoryColor(raw.categoryColor),
+        };
+      }
+
+      function normalizeMovie(raw) {
+        if (!raw || typeof raw !== 'object') return null;
+        return {
+          id: typeof raw.id === 'string' ? raw.id : uid(),
+          title: typeof raw.title === 'string' ? raw.title : '',
+          subtitle: typeof raw.subtitle === 'string' ? raw.subtitle : '',
+          note: typeof raw.note === 'string' ? raw.note : '',
+          rating: Math.max(0, Math.min(5, Number(raw.rating) || 0)),
+          createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
+          stillImage: typeof raw.stillImage === 'string' ? raw.stillImage : '',
+          year: typeof raw.year === 'string' ? raw.year : '',
+          director: typeof raw.director === 'string' ? raw.director : '',
+          category:
+            typeof raw.category === 'string' ? raw.category.trim().slice(0, 40) : '',
+          categoryColor: normalizeCategoryColor(raw.categoryColor),
+        };
+      }
+
+      function loadData() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (!raw) return { books: [], movies: [] };
+          const parsed = JSON.parse(raw);
+          const books = Array.isArray(parsed.books) ? parsed.books.map(normalizeBook).filter(Boolean) : [];
+          const movies = Array.isArray(parsed.movies) ? parsed.movies.map(normalizeMovie).filter(Boolean) : [];
+          return { books, movies };
+        } catch {
+          return { books: [], movies: [] };
+        }
+      }
+
+      function trySave(data) {
+        try {
+          const json = JSON.stringify(data);
+          if (json.length > 4_500_000 && !confirm('数据较大，可能超出浏览器限制，是否继续？')) return false;
+          localStorage.setItem(STORAGE_KEY, json);
+          return true;
+        } catch {
+          alert('保存失败，请减少图片或清理记录。');
+          return false;
+        }
+      }
+
+      function saveDataObject(data) {
+        return trySave(data);
+      }
+
+      function compressImageDataUrl(dataUrl) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.crossOrigin = 'anonymous';
+          img.onload = () => {
+            let w = img.naturalWidth;
+            let h = img.naturalHeight;
+            if (!w || !h) {
+              reject(new Error('无效'));
+              return;
+            }
+            if (w > IMAGE_MAX_SIDE || h > IMAGE_MAX_SIDE) {
+              if (w >= h) {
+                h = Math.round((h * IMAGE_MAX_SIDE) / w);
+                w = IMAGE_MAX_SIDE;
+              } else {
+                w = Math.round((w * IMAGE_MAX_SIDE) / h);
+                h = IMAGE_MAX_SIDE;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            if (!ctx) {
+              reject(new Error('canvas'));
+              return;
+            }
+            ctx.fillStyle = '#f7f4ee';
+            ctx.fillRect(0, 0, w, h);
+            ctx.drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL('image/jpeg', JPEG_QUALITY));
+          };
+          img.onerror = () => reject(new Error('img'));
+          img.src = dataUrl;
+        });
+      }
+
+      async function fileToCompressedDataUrl(file) {
+        if (!file || !file.type.startsWith('image/')) return null;
+        const reader = new FileReader();
+        const dataUrl = await new Promise((resolve, reject) => {
+          reader.onerror = reject;
+          reader.onload = () => resolve(reader.result);
+          reader.readAsDataURL(file);
+        });
+        try {
+          return await compressImageDataUrl(dataUrl);
+        } catch {
+          return null;
+        }
+      }
+
+      async function firstImageFromDataTransfer(dt) {
+        if (!dt) return null;
+        if (dt.files && dt.files.length && dt.files[0].type.startsWith('image/')) return dt.files[0];
+        const items = dt.items;
+        if (!items) return null;
+        for (let i = 0; i < items.length; i++) {
+          if (items[i].kind === 'file' && items[i].type.startsWith('image/')) return items[i].getAsFile();
+        }
+        return null;
+      }
+
+      let currentTab = 'books';
+      let pickingRating = 0;
+      let quoteImagePending = '';
+      let stillImagePending = '';
+      let detailContext = { kind: 'book', id: '', picking: 0 };
+
+      const els = {
+        tabs: document.querySelectorAll('.tab-btn'),
+        sectionMediaForm: document.getElementById('section-media-form'),
+        embedBooksQuotes: document.getElementById('embed-books-quotes'),
+        embedMoviesStills: document.getElementById('embed-movies-stills'),
+        clusterBooks: document.getElementById('cluster-books'),
+        clusterMovies: document.getElementById('cluster-movies'),
+        listBooks: document.getElementById('list-books'),
+        listMovies: document.getElementById('list-movies'),
+        emptyBooks: document.getElementById('empty-books'),
+        emptyMovies: document.getElementById('empty-movies'),
+        countBooks: document.getElementById('count-books'),
+        countMovies: document.getElementById('count-movies'),
+        form: document.getElementById('item-form'),
+        formHeading: document.getElementById('form-heading'),
+        labelTitle: document.getElementById('label-title'),
+        labelSubtitle: document.getElementById('label-subtitle'),
+        labelYear: document.getElementById('label-year'),
+        titleInput: document.getElementById('title'),
+        subtitleInput: document.getElementById('subtitle'),
+        extraYear: document.getElementById('extra-year'),
+        categoryInput: document.getElementById('category'),
+        categoryColorOn: document.getElementById('category-color-on'),
+        categorySwatchPanel: document.getElementById('category-swatch-panel'),
+        categorySwatchGrid: document.getElementById('category-swatch-grid'),
+        categoryColorHex: document.getElementById('category-color-hex'),
+        extraDirector: document.getElementById('extra-director'),
+        directorRow: document.getElementById('field-row-director'),
+        noteInput: document.getElementById('note'),
+        ratingInput: document.getElementById('rating'),
+        ratingPicker: document.getElementById('rating-picker'),
+        editId: document.getElementById('edit-id'),
+        btnSubmit: document.getElementById('btn-submit'),
+        btnCancelEdit: document.getElementById('btn-cancel-edit'),
+        quoteBody: document.getElementById('quote-body'),
+        quoteImageFile: document.getElementById('quote-image-file'),
+        quoteDropzone: document.getElementById('quote-dropzone'),
+        quoteImagePreviewWrap: document.getElementById('quote-image-preview-wrap'),
+        quoteImagePreview: document.getElementById('quote-image-preview'),
+        quoteRemoveImage: document.getElementById('quote-remove-image'),
+        stillImageFile: document.getElementById('still-image-file'),
+        stillDropzone: document.getElementById('still-dropzone'),
+        stillImagePreviewWrap: document.getElementById('still-image-preview-wrap'),
+        stillImagePreview: document.getElementById('still-image-preview'),
+        stillRemoveImage: document.getElementById('still-remove-image'),
+        detailModal: document.getElementById('detail-modal'),
+        detailTitle: document.getElementById('detail-title'),
+        detailMeta: document.getElementById('detail-meta'),
+        detailRatingPicker: document.getElementById('detail-rating-picker'),
+        detailNote: document.getElementById('detail-note'),
+        detailExtra: document.getElementById('detail-extra'),
+        detailClose: document.getElementById('detail-close'),
+        detailSave: document.getElementById('detail-save'),
+        detailDelete: document.getElementById('detail-delete'),
+        detailEditForm: document.getElementById('detail-edit-form'),
+        btnCloudUpload: document.getElementById('btn-cloud-upload'),
+        btnCopyShare: document.getElementById('btn-copy-share'),
+        cloudStatus: document.getElementById('cloud-status'),
+      };
+
+      function setCategorySwatchSelection(hex) {
+        const n = normalizeCategoryColor(hex);
+        els.categoryColorHex.value = n;
+        const btns = els.categorySwatchGrid.querySelectorAll('.category-swatch-btn');
+        for (let i = 0; i < btns.length; i++) {
+          const btn = btns[i];
+          const on = !!(n && (btn.dataset.hex || '').toLowerCase() === n);
+          btn.classList.toggle('ring-2', on);
+          btn.classList.toggle('ring-ink', on);
+          btn.classList.toggle('ring-offset-2', on);
+          btn.classList.toggle('ring-offset-paper', on);
+          btn.setAttribute('aria-selected', on ? 'true' : 'false');
+        }
+      }
+
+      function buildCategorySwatches() {
+        els.categorySwatchGrid.innerHTML = '';
+        for (let i = 0; i < CATEGORY_SWATCHES.length; i++) {
+          const hex = CATEGORY_SWATCHES[i];
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className =
+            'category-swatch-btn h-8 w-full min-w-0 max-w-[2.5rem] rounded-md border border-ink/20 shadow-sm outline-none transition hover:brightness-95 focus-visible:ring-2 focus-visible:ring-accent/40 sm:h-9';
+          btn.style.backgroundColor = hex;
+          btn.dataset.hex = hex;
+          btn.setAttribute('role', 'option');
+          btn.setAttribute('aria-label', '颜色 ' + hex);
+          btn.title = hex;
+          btn.addEventListener('click', function () {
+            setCategorySwatchSelection(hex);
+          });
+          els.categorySwatchGrid.appendChild(btn);
+        }
+      }
+
+      buildCategorySwatches();
+
+      function renderStars(rating, small) {
+        const wrap = document.createElement('div');
+        wrap.className = 'flex items-center gap-0.5 ' + (small ? 'text-sm' : '');
+        for (let i = 1; i <= 5; i++) {
+          const star = document.createElement('span');
+          star.className = i <= rating ? 'text-accent-soft' : 'text-ink/15';
+          star.textContent = '★';
+          wrap.appendChild(star);
+        }
+        return wrap;
+      }
+
+      function buildRatingPicker() {
+        els.ratingPicker.innerHTML = '';
+        for (let i = 1; i <= 5; i++) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className =
+            'star-btn rounded-lg p-1 text-2xl ' + (i <= pickingRating ? 'text-accent-soft' : 'text-ink/18');
+          btn.textContent = '★';
+          btn.addEventListener('click', () => {
+            pickingRating = pickingRating === i ? 0 : i;
+            els.ratingInput.value = String(pickingRating);
+            buildRatingPicker();
+          });
+          els.ratingPicker.appendChild(btn);
+        }
+      }
+
+      function buildDetailRatingPicker(r) {
+        els.detailRatingPicker.innerHTML = '';
+        let p = r;
+        for (let i = 1; i <= 5; i++) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'star-btn rounded-lg p-1 text-2xl ' + (i <= p ? 'text-accent-soft' : 'text-ink/18');
+          btn.textContent = '★';
+          btn.addEventListener('click', () => {
+            p = p === i ? 0 : i;
+            detailContext.picking = p;
+            buildDetailRatingPicker(p);
+          });
+          els.detailRatingPicker.appendChild(btn);
+        }
+      }
+
+      function updateQuoteImagePreview() {
+        if (quoteImagePending) {
+          els.quoteImagePreview.src = quoteImagePending;
+          els.quoteImagePreviewWrap.classList.remove('hidden');
+        } else {
+          els.quoteImagePreview.removeAttribute('src');
+          els.quoteImagePreviewWrap.classList.add('hidden');
+        }
+      }
+
+      function clearQuoteImage() {
+        quoteImagePending = '';
+        els.quoteImageFile.value = '';
+        updateQuoteImagePreview();
+      }
+
+      function updateStillPreview() {
+        if (stillImagePending) {
+          els.stillImagePreview.src = stillImagePending;
+          els.stillImagePreviewWrap.classList.remove('hidden');
+        } else {
+          els.stillImagePreview.removeAttribute('src');
+          els.stillImagePreviewWrap.classList.add('hidden');
+        }
+      }
+
+      function clearStillImage() {
+        stillImagePending = '';
+        els.stillImageFile.value = '';
+        updateStillPreview();
+      }
+
+      function updateFormCopy() {
+        const isBook = currentTab === 'books';
+        els.formHeading.textContent = isBook ? '添加书目' : '添加片目';
+        els.labelTitle.textContent = isBook ? '书名' : '片名';
+        els.labelSubtitle.textContent = isBook ? '作者' : '主演';
+        els.titleInput.placeholder = isBook ? '书名' : '片名';
+        els.subtitleInput.placeholder = '可选';
+        els.labelYear.textContent = isBook ? '出版年份' : '上映年份';
+        els.directorRow.classList.toggle('hidden', isBook);
+        if (!els.editId.value) els.btnSubmit.textContent = isBook ? '加入书单' : '加入片单';
+      }
+
+      function setTab(tab) {
+        currentTab = tab;
+        els.tabs.forEach((btn) => {
+          const on = btn.dataset.tab === tab;
+          btn.setAttribute('aria-selected', on ? 'true' : 'false');
+          btn.classList.toggle('bg-ink', on);
+          btn.classList.toggle('text-paper', on);
+          btn.classList.toggle('text-ink-muted', !on);
+        });
+        els.clusterBooks.classList.toggle('hidden', tab !== 'books');
+        els.clusterMovies.classList.toggle('hidden', tab !== 'movies');
+        els.embedBooksQuotes.classList.toggle('hidden', tab !== 'books');
+        els.embedMoviesStills.classList.toggle('hidden', tab !== 'movies');
+        updateFormCopy();
+      }
+
+      function movieCardSubline(item) {
+        const m = normalizeMovie(item);
+        const parts = [];
+        if (m.director) parts.push(m.director);
+        const sub = (m.subtitle || '').trim();
+        if (sub) parts.push(sub);
+        return parts.join(' · ') || '—';
+      }
+
+      function renderBookCard(item, pal) {
+        const li = document.createElement('li');
+        li.className =
+          'shelf-card book-list-item shrink-0 cursor-pointer [-webkit-tap-highlight-color:transparent] sm:hover:-translate-y-0.5';
+        li.dataset.id = item.id;
+        li.style.setProperty('--book-accent', pal.main);
+
+        const face = document.createElement('div');
+        face.className =
+          'book-card-visual flex flex-col justify-between gap-2 p-3 pt-3.5 sm:p-4 sm:pt-4';
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className =
+          'absolute right-2 top-2 z-10 rounded-full border border-ink/10 bg-paper/90 px-2 py-0.5 text-[10px] text-ink-muted shadow-sm backdrop-blur-sm hover:bg-white hover:text-ink';
+        del.textContent = '删';
+        del.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeItem(item.id, 'book');
+        });
+
+        const h3 = document.createElement('h3');
+        h3.className =
+          'line-clamp-3 pr-7 font-serif text-sm font-medium leading-snug text-ink sm:text-[15px]';
+        h3.textContent = item.title;
+
+        const author = document.createElement('p');
+        author.className = 'line-clamp-2 text-xs leading-relaxed text-ink-muted';
+        author.textContent = (item.subtitle || '').trim() || '—';
+
+        const foot = document.createElement('div');
+        foot.className = 'mt-auto flex items-center border-t border-ink/10 pt-2';
+        foot.appendChild(renderStars(item.rating, true));
+
+        face.appendChild(del);
+        face.appendChild(h3);
+        face.appendChild(author);
+        face.appendChild(foot);
+
+        li.appendChild(face);
+        li.addEventListener('click', () => openDetail(item.id, 'book'));
+        return li;
+      }
+
+      function renderFilmCard(item, pal) {
+        const li = document.createElement('li');
+        li.className =
+          'shelf-card film-list-item shrink-0 cursor-pointer [-webkit-tap-highlight-color:transparent] transition duration-200 hover:opacity-[0.98]';
+        li.dataset.id = item.id;
+
+        const strip = document.createElement('div');
+        strip.className =
+          'overflow-hidden rounded-md border border-ink/12 shadow-md transition-shadow duration-200 hover:shadow-lg';
+        strip.style.setProperty('--film-perf', pal.perf);
+
+        const perfTop = document.createElement('div');
+        perfTop.className = 'film-perforation';
+        const perfBot = document.createElement('div');
+        perfBot.className = 'film-perforation';
+
+        const frame = document.createElement('div');
+        frame.className =
+          'film-strip-body relative flex min-h-0 flex-col gap-2.5 px-2.5 py-3 sm:px-3 sm:py-3.5';
+
+        const textBlock = document.createElement('div');
+        textBlock.className = 'min-w-0';
+
+        const title = document.createElement('h3');
+        title.className = 'font-serif text-sm font-medium leading-snug text-ink sm:text-[15px]';
+        title.textContent = item.title;
+
+        const meta = document.createElement('p');
+        meta.className = 'mt-0.5 line-clamp-3 text-xs leading-relaxed text-ink-muted';
+        meta.textContent = movieCardSubline(item);
+
+        textBlock.appendChild(title);
+        textBlock.appendChild(meta);
+
+        const side = document.createElement('div');
+        side.className = 'flex shrink-0 flex-row items-center justify-between gap-2 border-t border-ink/10 pt-2';
+
+        const starsWrap = document.createElement('div');
+        starsWrap.appendChild(renderStars(item.rating, true));
+
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className =
+          'rounded-full border border-ink/12 bg-white/70 px-2 py-0.5 text-[10px] text-ink-muted hover:bg-white hover:text-ink';
+        del.textContent = '删';
+        del.addEventListener('click', (e) => {
+          e.stopPropagation();
+          removeItem(item.id, 'movie');
+        });
+
+        side.appendChild(starsWrap);
+        side.appendChild(del);
+
+        frame.appendChild(textBlock);
+        frame.appendChild(side);
+
+        strip.appendChild(perfTop);
+        strip.appendChild(frame);
+        strip.appendChild(perfBot);
+
+        li.appendChild(strip);
+        li.addEventListener('click', () => openDetail(item.id, 'movie'));
+        return li;
+      }
+
+      function renderListCard(item, kind, pal) {
+        return kind === 'book' ? renderBookCard(item, pal) : renderFilmCard(item, pal);
+      }
+
+      function renderGroupedShelf(container, items, kind) {
+        const groups = groupItemsByCategory(items, kind);
+        for (let g = 0; g < groups.length; g++) {
+          const label = groups[g].label;
+          const groupItems = groups[g].items;
+          const pal = paletteForShelfGroup(groupItems, label, kind);
+          const row = document.createElement('div');
+          row.className = 'category-shelf-row rounded-r-lg py-2 pl-0 pr-2 sm:py-3 sm:pr-3';
+          row.style.backgroundColor = pal.rowBg;
+          row.style.borderLeft = '4px solid ' + pal.main;
+          row.setAttribute('role', 'group');
+          row.setAttribute('aria-label', '类型：' + label);
+
+          const head = document.createElement('div');
+          head.className = 'mb-2 px-2 font-sans text-xs font-medium tracking-wide';
+          head.style.color = pal.label;
+          head.textContent = label;
+
+          const track = document.createElement('div');
+          track.className =
+            'flex flex-nowrap gap-4 overflow-x-auto pb-0.5 sm:gap-5 lg:gap-6 [-webkit-overflow-scrolling:touch]';
+          track.setAttribute('role', 'list');
+
+          for (let i = 0; i < groupItems.length; i++) {
+            const card = renderListCard(groupItems[i], kind, pal);
+            card.setAttribute('role', 'listitem');
+            track.appendChild(card);
+          }
+
+          row.appendChild(head);
+          row.appendChild(track);
+          container.appendChild(row);
+        }
+      }
+
+      function openDetail(id, kind) {
+        const data = loadData();
+        const list = kind === 'book' ? data.books : data.movies;
+        const raw = list.find((x) => x.id === id);
+        if (!raw) return;
+        detailContext = { kind, id, picking: raw.rating || 0 };
+        els.detailTitle.textContent = raw.title;
+        if (kind === 'book') {
+          const b = normalizeBook(raw);
+          els.detailMeta.textContent = [
+            b.category && '类型：' + b.category,
+            b.categoryColor && '颜色：' + b.categoryColor,
+            b.subtitle && '作者：' + b.subtitle,
+            b.year && '出版：' + b.year,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          els.detailExtra.innerHTML = '';
+          if (b.quoteText) {
+            const p = document.createElement('p');
+            p.className = 'font-serif text-sm leading-relaxed text-ink';
+            p.textContent = '好词好句：' + b.quoteText;
+            els.detailExtra.appendChild(p);
+          }
+          if (b.quoteImage) {
+            const im = document.createElement('img');
+            im.src = b.quoteImage;
+            im.className = 'mt-2 max-h-48 rounded-lg border border-ink/10 object-contain';
+            els.detailExtra.appendChild(im);
+          }
+        } else {
+          const m = normalizeMovie(raw);
+          els.detailMeta.textContent = [
+            m.category && '类型：' + m.category,
+            m.categoryColor && '颜色：' + m.categoryColor,
+            m.director && '导演：' + m.director,
+            m.year && '上映：' + m.year,
+            m.subtitle,
+          ]
+            .filter(Boolean)
+            .join(' · ');
+          els.detailExtra.innerHTML = '';
+          if (m.stillImage) {
+            const im = document.createElement('img');
+            im.src = m.stillImage;
+            im.className = 'max-h-48 rounded-lg border border-ink/10 object-contain';
+            im.alt = '留影';
+            els.detailExtra.appendChild(im);
+          }
+        }
+        els.detailNote.value = raw.note || '';
+        detailContext.picking = raw.rating || 0;
+        buildDetailRatingPicker(detailContext.picking);
+        els.detailModal.showModal();
+      }
+
+      function closeDetail() {
+        els.detailModal.close();
+      }
+
+      function renderLists() {
+        const data = loadData();
+        els.listBooks.innerHTML = '';
+        els.listMovies.innerHTML = '';
+        const books = [...data.books].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        const movies = [...data.movies].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        if (books.length) renderGroupedShelf(els.listBooks, books, 'book');
+        if (movies.length) renderGroupedShelf(els.listMovies, movies, 'movie');
+        els.countBooks.textContent = '共 ' + books.length + ' 本';
+        els.countMovies.textContent = '共 ' + movies.length + ' 部';
+        els.emptyBooks.classList.toggle('hidden', books.length > 0);
+        els.emptyMovies.classList.toggle('hidden', movies.length > 0);
+      }
+
+      function resetForm() {
+        els.form.reset();
+        els.editId.value = '';
+        pickingRating = 0;
+        els.ratingInput.value = '0';
+        buildRatingPicker();
+        els.btnCancelEdit.classList.add('hidden');
+        els.quoteBody.value = '';
+        clearQuoteImage();
+        clearStillImage();
+        els.categoryColorOn.checked = false;
+        els.categorySwatchPanel.classList.add('hidden');
+        els.categoryColorHex.value = '';
+        setCategorySwatchSelection('');
+        updateFormCopy();
+      }
+
+      function syncCategoryColorField() {
+        const on = els.categoryColorOn.checked;
+        els.categorySwatchPanel.classList.toggle('hidden', !on);
+        if (!on) {
+          els.categoryColorHex.value = '';
+          setCategorySwatchSelection('');
+        } else if (!els.categoryColorHex.value) {
+          setCategorySwatchSelection(CATEGORY_SWATCHES[0]);
+        }
+      }
+
+      function startEdit(item) {
+        const list = currentTab === 'books' ? loadData().books : loadData().movies;
+        const found = list.find((x) => x.id === item.id);
+        if (!found) return;
+        els.editId.value = found.id;
+        els.titleInput.value = found.title;
+        els.subtitleInput.value = found.subtitle;
+        els.noteInput.value = found.note;
+        els.categoryInput.value =
+          (currentTab === 'books'
+            ? normalizeBook(/** @type {*} */ (found)).category
+            : normalizeMovie(/** @type {*} */ (found)).category) || '';
+        const prevColor =
+          currentTab === 'books'
+            ? normalizeBook(/** @type {*} */ (found)).categoryColor
+            : normalizeMovie(/** @type {*} */ (found)).categoryColor;
+        els.categoryColorOn.checked = !!prevColor;
+        els.categorySwatchPanel.classList.toggle('hidden', !prevColor);
+        if (prevColor) setCategorySwatchSelection(prevColor);
+        else {
+          els.categoryColorHex.value = '';
+          setCategorySwatchSelection('');
+        }
+        els.extraYear.value = found.year || '';
+        els.extraDirector.value =
+          currentTab === 'movies' ? normalizeMovie(/** @type {*} */ (found)).director || '' : '';
+        pickingRating = Math.max(0, Math.min(5, Number(found.rating) || 0));
+        els.ratingInput.value = String(pickingRating);
+        buildRatingPicker();
+        if (currentTab === 'books') {
+          const b = normalizeBook(found);
+          els.quoteBody.value = b.quoteText || '';
+          quoteImagePending = b.quoteImage || '';
+          updateQuoteImagePreview();
+        } else {
+          const m = normalizeMovie(found);
+          stillImagePending = m.stillImage || '';
+          updateStillPreview();
+        }
+        els.btnSubmit.textContent = '保存修改';
+        els.btnCancelEdit.classList.remove('hidden');
+        els.formHeading.textContent = currentTab === 'books' ? '编辑书目' : '编辑片目';
+        els.sectionMediaForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+
+      function removeItem(id, kind) {
+        if (!confirm('确定删除？')) return;
+        const data = loadData();
+        if (kind === 'book') data.books = data.books.filter((x) => x.id !== id);
+        else data.movies = data.movies.filter((x) => x.id !== id);
+        if (!saveDataObject(data)) return;
+        if (els.editId.value === id) resetForm();
+        closeDetail();
+        renderLists();
+      }
+
+      els.form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const title = els.titleInput.value.trim();
+        if (!title) return;
+        const subtitle = els.subtitleInput.value.trim();
+        const note = els.noteInput.value.trim();
+        const rating = Math.max(0, Math.min(5, parseInt(els.ratingInput.value, 10) || 0));
+        const year = (els.extraYear.value || '').trim();
+        const category = (els.categoryInput.value || '').trim().slice(0, 40);
+        const categoryColor =
+          els.categoryColorOn.checked && els.categoryColorHex.value
+            ? normalizeCategoryColor(els.categoryColorHex.value)
+            : '';
+        const director = (els.extraDirector.value || '').trim();
+        const quoteText = (els.quoteBody.value || '').trim();
+        const data = loadData();
+        const key = currentTab === 'books' ? 'books' : 'movies';
+        const editId = els.editId.value;
+
+        if (editId) {
+          const idx = data[key].findIndex((x) => x.id === editId);
+          if (idx === -1) return;
+          const prev = data[key][idx];
+          if (key === 'books') {
+            data.books[idx] = {
+              ...normalizeBook(prev),
+              title,
+              subtitle,
+              note,
+              rating,
+              year,
+              category,
+              categoryColor,
+              quoteText,
+              quoteImage: quoteImagePending || '',
+            };
+          } else {
+            data.movies[idx] = {
+              ...normalizeMovie(prev),
+              title,
+              subtitle,
+              note,
+              rating,
+              year,
+              category,
+              categoryColor,
+              director,
+              stillImage: stillImagePending || '',
+            };
+          }
+        } else if (key === 'books') {
+          data.books.push({
+            id: uid(),
+            title,
+            subtitle,
+            note,
+            rating,
+            year,
+            category,
+            categoryColor,
+            quoteText,
+            quoteImage: quoteImagePending || '',
+            createdAt: new Date().toISOString(),
+          });
+        } else {
+          data.movies.push({
+            id: uid(),
+            title,
+            subtitle,
+            note,
+            rating,
+            year,
+            category,
+            categoryColor,
+            director,
+            stillImage: stillImagePending || '',
+            createdAt: new Date().toISOString(),
+          });
+        }
+        if (!saveDataObject(data)) return;
+        resetForm();
+        renderLists();
+      });
+
+      els.btnCancelEdit.addEventListener('click', resetForm);
+      els.categoryColorOn.addEventListener('change', syncCategoryColorField);
+
+      els.detailClose.addEventListener('click', closeDetail);
+      els.detailModal.addEventListener('click', (e) => {
+        if (e.target === els.detailModal) closeDetail();
+      });
+
+      els.detailSave.addEventListener('click', () => {
+        const { kind, id } = detailContext;
+        const data = loadData();
+        const list = kind === 'book' ? data.books : data.movies;
+        const idx = list.findIndex((x) => x.id === id);
+        if (idx === -1) return;
+        const note = els.detailNote.value.trim();
+        const rating = detailContext.picking;
+        if (kind === 'book') {
+          const prev = data.books[idx];
+          data.books[idx] = { ...normalizeBook(prev), note, rating };
+        } else {
+          const prev = data.movies[idx];
+          data.movies[idx] = { ...normalizeMovie(prev), note, rating };
+        }
+        if (!saveDataObject(data)) return;
+        closeDetail();
+        renderLists();
+      });
+
+      els.detailDelete.addEventListener('click', () => {
+        removeItem(detailContext.id, detailContext.kind);
+      });
+
+      els.detailEditForm.addEventListener('click', () => {
+        const data = loadData();
+        const kind = detailContext.kind;
+        const list = kind === 'book' ? data.books : data.movies;
+        const item = list.find((x) => x.id === detailContext.id);
+        if (!item) return;
+        closeDetail();
+        setTab(kind === 'book' ? 'books' : 'movies');
+        startEdit(item);
+      });
+
+      els.quoteDropzone.addEventListener('click', () => els.quoteImageFile.click());
+      els.quoteImageFile.addEventListener('change', async () => {
+        const f = els.quoteImageFile.files && els.quoteImageFile.files[0];
+        if (f) {
+          const u = await fileToCompressedDataUrl(f);
+          if (u) {
+            quoteImagePending = u;
+            updateQuoteImagePreview();
+          }
+        }
+      });
+      els.quoteRemoveImage.addEventListener('click', () => clearQuoteImage());
+      els.quoteDropzone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+      });
+      els.quoteDropzone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        const f = await firstImageFromDataTransfer(e.dataTransfer);
+        if (f) {
+          const u = await fileToCompressedDataUrl(f);
+          if (u) {
+            quoteImagePending = u;
+            updateQuoteImagePreview();
+          }
+        }
+      });
+
+      els.stillDropzone.addEventListener('click', () => els.stillImageFile.click());
+      els.stillImageFile.addEventListener('change', async () => {
+        const f = els.stillImageFile.files && els.stillImageFile.files[0];
+        if (f) {
+          const u = await fileToCompressedDataUrl(f);
+          if (u) {
+            stillImagePending = u;
+            updateStillPreview();
+          }
+        }
+      });
+      els.stillRemoveImage.addEventListener('click', () => clearStillImage());
+      els.stillDropzone.addEventListener('dragover', (e) => e.preventDefault());
+      els.stillDropzone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        const f = await firstImageFromDataTransfer(e.dataTransfer);
+        if (f) {
+          const u = await fileToCompressedDataUrl(f);
+          if (u) {
+            stillImagePending = u;
+            updateStillPreview();
+          }
+        }
+      });
+
+      document.addEventListener('paste', (e) => {
+        if (currentTab === 'books') {
+          firstImageFromDataTransfer(e.clipboardData).then(async (f) => {
+            if (f) {
+              const u = await fileToCompressedDataUrl(f);
+              if (u) {
+                quoteImagePending = u;
+                updateQuoteImagePreview();
+              }
+            }
+          });
+        } else {
+          firstImageFromDataTransfer(e.clipboardData).then(async (f) => {
+            if (f) {
+              const u = await fileToCompressedDataUrl(f);
+              if (u) {
+                stillImagePending = u;
+                updateStillPreview();
+              }
+            }
+          });
+        }
+      });
+
+      async function cloudUpload() {
+        if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
+          els.cloudStatus.textContent = '请先在代码中配置 Supabase URL 与 anon key';
+          return;
+        }
+        const data = loadData();
+        const payload = { books: data.books, movies: data.movies, updated: new Date().toISOString() };
+        const headers = {
+          apikey: SUPABASE_ANON_KEY,
+          Authorization: 'Bearer ' + SUPABASE_ANON_KEY,
+          'Content-Type': 'application/json',
+          Prefer: 'return=representation',
+        };
+        try {
+          const existingId = localStorage.getItem('yueyingbu-cloud-id');
+          let res = null;
+          if (existingId) {
+            res = await fetch(
+              SUPABASE_URL + '/rest/v1/' + SUPABASE_TABLE + '?id=eq.' + encodeURIComponent(existingId),
+              { method: 'PATCH', headers, body: JSON.stringify({ body: payload }) }
+            );
+          }
+          if (!existingId || !res || !res.ok) {
+            res = await fetch(SUPABASE_URL + '/rest/v1/' + SUPABASE_TABLE, {
+              method: 'POST',
+              headers,
+              body: JSON.stringify({ body: payload }),
+            });
+          }
+          if (!res.ok) throw new Error(String(res.status));
+          let newId = existingId;
+          const ct = res.headers.get('content-type');
+          if (ct && ct.includes('application/json')) {
+            const rows = await res.json();
+            const row = Array.isArray(rows) ? rows[0] : rows;
+            if (row && row.id) newId = row.id;
+          }
+          if (newId) localStorage.setItem('yueyingbu-cloud-id', newId);
+          els.cloudStatus.textContent = '已同步云端';
+          const shareUrl = location.origin + location.pathname + '?share=' + encodeURIComponent(newId);
+          await navigator.clipboard.writeText(shareUrl);
+          alert('已复制分享链接。');
+        } catch {
+          els.cloudStatus.textContent = '上传失败：检查表名与 RLS';
+        }
+      }
+
+      async function loadFromShare() {
+        const p = new URLSearchParams(location.search).get('share');
+        if (!p || !SUPABASE_URL || !SUPABASE_ANON_KEY) return;
+        try {
+          const res = await fetch(
+            SUPABASE_URL + '/rest/v1/' + SUPABASE_TABLE + '?id=eq.' + encodeURIComponent(p) + '&select=body',
+            {
+              headers: { apikey: SUPABASE_ANON_KEY, Authorization: 'Bearer ' + SUPABASE_ANON_KEY },
+            }
+          );
+          if (!res.ok) return;
+          const rows = await res.json();
+          if (!rows.length || !rows[0].body) return;
+          const b = rows[0].body;
+          const data = {
+            books: Array.isArray(b.books) ? b.books.map(normalizeBook).filter(Boolean) : [],
+            movies: Array.isArray(b.movies) ? b.movies.map(normalizeMovie).filter(Boolean) : [],
+          };
+          saveDataObject(data);
+          els.cloudStatus.textContent = '已载入分享数据';
+          renderLists();
+        } catch {}
+      }
+
+      els.btnCloudUpload.addEventListener('click', cloudUpload);
+      els.btnCopyShare.addEventListener('click', async () => {
+        const id = localStorage.getItem('yueyingbu-cloud-id');
+        if (!id || !SUPABASE_URL) {
+          els.cloudStatus.textContent = '请先成功上传一次';
+          return;
+        }
+        const shareUrl = location.origin + location.pathname + '?share=' + encodeURIComponent(id);
+        await navigator.clipboard.writeText(shareUrl);
+        els.cloudStatus.textContent = '链接已复制';
+      });
+
+      els.tabs.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          setTab(btn.dataset.tab);
+          resetForm();
+          renderLists();
+        });
+      });
+
+      buildRatingPicker();
+      setTab('books');
+      loadFromShare();
+      renderLists();
+    })();
+  </script>
+</body>
+</html>
